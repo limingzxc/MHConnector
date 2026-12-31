@@ -20,7 +20,17 @@
 2. 强行停止小米运动健康，再从桌面打开「MH 历史预览」。选好日期和类型后点「只读预览」。无需为预览修改健康权限。
 3. 心率按半小时分组，每组最多生成一条记录。要核对心率明细数量，请看括号内的采样点数。同秒重复采样、无效值、采样时间与存储时间分属不同时段的明细会被跳过。预览不会查询 Health Connect 已有数据。
 
-独立预览版没有写入按钮。若切换到下面的 1.4 完整版，请先在作用域中取消勾选预览模块，避免两个入口同时响应。
+独立预览版没有写入按钮。
+
+### 保留 1.3.7 并独立补录
+
+当原模块签名与本机构建签名不一致时，可安装「MH 历史补录」（`com.operit.mhconnector.backfill`）。它只在小米运动健康主进程中提供手动补录入口，不接管原模块的定时同步，不需要卸载原模块。它和「MH 历史预览」分别使用自己的桌面入口。预览版的长按入口仍然只读。
+
+1. 在 NPatch 的小米运动健康「模块作用域」中，保留原有选择并额外勾选「MH 历史补录」，保存并重启小米运动健康。
+2. 打开桌面「MH 历史补录」。若只切换到了原有界面，可强行停止小米运动健康后，直接点补录图标冷启动。
+3. 确认小米运动健康有对应类型的 Health Connect 写入权限。先在 Health Connect 检查目标日期的已有记录，再按下方步骤 3、4 预览并确认。仅打开模块或预览不会写入。
+
+若改用 1.4 完整版，请先取消勾选独立预览与补录模块。独立补录和完整版共用宿主中的补录进度，请避免同时运行。
 
 ### 用完整版补录
 
@@ -261,6 +271,8 @@ MHConnector autoSync triggered: types=[step, hr, spo2, calorie, sleep] report=tr
 ./build.sh
 # 只构建独立预览版
 ./build.sh --preview-only
+# 只构建独立手动补录版
+./build.sh --history-only
 ```
 
 ```powershell
@@ -268,15 +280,19 @@ MHConnector autoSync triggered: types=[step, hr, spo2, calorie, sleep] report=tr
 ./build.ps1
 # 只构建独立预览版
 ./build.ps1 -PreviewOnly
+# 只构建独立手动补录版
+./build.ps1 -HistoryOnly
 ```
 
-完整版输出为 `out/MHConnector-1.4.0-beta1.apk`，独立预览版输出为 `out/MHHistory-1.0-preview.apk`。可在项目根目录独立运行以下 JVM 测试（无需手机）。
+输出目录为 `out/`，完整版、独立预览版和独立手动补录版分别为 `MHConnector-1.4.0-beta1.apk`、`MHHistory-1.0-preview.apk` 和 `MHBackfill-1.0-beta1.apk`。可在项目根目录独立运行以下 JVM 测试（无需手机）。
 
 ```sh
 javac --release 8 -encoding UTF-8 -d build/pure src/com/operit/mhconnector/History.java src/com/operit/mhconnector/HistoryPlan.java src/com/operit/mhconnector/HistoryTransfer.java tests/HistoryTest.java
 java -cp build/pure com.operit.mhconnector.HistoryTest
 # 构建独立预览版后，检查入口类及写入、定时同步相关依赖是否被排除
 java tests/PreviewApkTest.java out/MHHistory-1.0-preview.apk
+# 独立补录版包含写入器，排除自动同步及配置服务
+java tests/PreviewApkTest.java out/MHBackfill-1.0-beta1.apk --history-only
 ```
 
 构建流程：
@@ -305,6 +321,7 @@ mhconnector/
 ├── build.sh / build.ps1              # 无 Gradle 构建脚本
 ├── tests/HistoryTest.java            # 历史补录 JVM 测试
 ├── preview/                          # 独立只读模块的入口、清单和共享源码列表
+├── backfill/                         # 独立手动补录模块的入口和清单
 ├── assets/
 │   └── xposed_init                   # Xposed 入口声明
 ├── res/

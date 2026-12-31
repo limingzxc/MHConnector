@@ -17,6 +17,7 @@ final class History {
         void point(long rowTime, long time, int offset, String sid, double value) throws Exception;
         void sleep(long rowTime, long bed, long wake, int offset, List<Stage> stages) throws Exception;
         void skip() throws Exception;
+        default void skipHeartTime() throws Exception { skip(); }
     }
 
     interface Writer {
@@ -93,7 +94,7 @@ final class History {
         private final Set<String> ids = new HashSet<>();
         private final List<Record> sleeps = new ArrayList<>();
         final List<Record> records = new ArrayList<>();
-        long skipped, samples, sleepEnd;
+        long skipped, samples, sleepEnd, duplicateHeart, invalidHeartTime;
 
         Batch(String uid, String type, long from, long until, long sleepEnd) {
             this.type = type;
@@ -107,6 +108,7 @@ final class History {
         private boolean inside(long time) { return time > 0 && time >= from && time < until; }
         private boolean offsetValid(int seconds) { return seconds >= -64800 && seconds <= 64800; }
         @Override public void skip() { skipped++; }
+        @Override public void skipHeartTime() { invalidHeartTime++; skip(); }
 
         @Override public void point(long rowTime, long time, int offset, String sid, double value) {
             if (!inside(rowTime) || !inside(time) || !offsetValid(offset) || !Double.isFinite(value)
@@ -129,7 +131,10 @@ final class History {
                     || (!heart && (sid == null || sid.isEmpty()))) { skip(); return; }
             Bucket window = buckets.computeIfAbsent(start, key -> new Bucket(offset));
             if (heart) {
-                if (window.samples.putIfAbsent(time, new Sample(time, (long) value)) != null) skip();
+                if (window.samples.putIfAbsent(time, new Sample(time, (long) value)) != null) {
+                    duplicateHeart++;
+                    skip();
+                }
             } else {
                 window.totals.merge(sid, value, Double::sum);
             }

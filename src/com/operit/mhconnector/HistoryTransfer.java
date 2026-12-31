@@ -91,6 +91,7 @@ final class HistoryTransfer {
                     .atStartOfDay(now.getZone()).toEpochSecond());
         }
         HistoryPlan plan = new HistoryPlan(account, now.getZone().getId(), from, until);
+        long skippedHeart = 0, duplicateHeart = 0, invalidHeartTime = 0;
         for (String type : selection) {
             long sleepEnd = 0;
             int days = "hr".equals(type) || "spo2".equals(type) ? 1 : 7;
@@ -102,6 +103,11 @@ final class HistoryTransfer {
                         + "\n已找到 " + plan.total + " 条，跳过 " + plan.skipped + " 条");
                 verify(plan);
                 History.Batch batch = read(type, start, end, sleepEnd);
+                if ("hr".equals(type)) {
+                    skippedHeart += batch.skipped;
+                    duplicateHeart += batch.duplicateHeart;
+                    invalidHeartTime += batch.invalidHeartTime;
+                }
                 plan.add(type, start, end, sleepEnd, batch);
                 sleepEnd = batch.sleepEnd;
                 start = end;
@@ -111,7 +117,10 @@ final class HistoryTransfer {
         if (paused) return "已停止预览，未写入数据。";
         preview = plan;
         String prefix = all ? "本地明细起始日  " + plan.date(from) + "\n" : "";
-        return prefix + (plan.total == 0 ? "没有可补录的本地明细。\n" : "") + plan.summary();
+        String skipped = skippedHeart == 0 ? "" : "\n跳过的心率中，同秒重复 " + duplicateHeart
+                + " 条，时间不匹配 " + invalidHeartTime + " 条，其他无效明细 "
+                + (skippedHeart - duplicateHeart - invalidHeartTime) + " 条。";
+        return prefix + (plan.total == 0 ? "没有可补录的本地明细。\n" : "") + plan.summary() + skipped;
     }
 
     private String progress(HistoryPlan plan, int failed) {

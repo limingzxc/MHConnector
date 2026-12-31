@@ -7,8 +7,11 @@ APP=MHConnector
 if [[ $# == 1 && $1 == --preview-only ]]; then
     ROOT=preview
     APP=MHHistory
+elif [[ $# == 1 && $1 == --history-only ]]; then
+    ROOT=backfill
+    APP=MHBackfill
 elif (( $# )); then
-    echo "用法：$0 [--preview-only]" >&2
+    echo "用法：$0 [--preview-only | --history-only]" >&2
     exit 2
 fi
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}
@@ -31,10 +34,13 @@ echo "Building $APK ($PLATFORM, Build Tools $BUILD_TOOLS)"
 "$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$ANDROID_JAR" --manifest "$ROOT/AndroidManifest.xml" \
     --java "$WORK/gen" -R "$WORK/res.zip" -A "$ROOT/assets" --auto-add-overlay
 find "$ROOT/src" "$WORK/gen" -type f -name '*.java' -print > "$WORK/sources.txt"
-if [[ $ROOT == preview ]]; then
+if [[ $ROOT != . ]]; then
     while IFS= read -r name || [[ -n $name ]]; do
         printf 'src/com/operit/mhconnector/%s.java\n' "${name%$'\r'}"
     done < preview/shared-sources.txt >> "$WORK/sources.txt"
+fi
+if [[ $ROOT == backfill ]]; then
+    printf 'src/com/operit/mhconnector/%s.java\n' HistoryJob HistoryWriter >> "$WORK/sources.txt"
 fi
 javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$ANDROID_JAR:$BT/core-lambda-stubs.jar" \
     -classpath libs/api-82.jar -d "$WORK/classes" "@$WORK/sources.txt"

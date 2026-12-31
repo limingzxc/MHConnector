@@ -109,7 +109,6 @@ final class HistoryPlan {
         }
         s.append("共 ").append(total).append(" 条，跳过 ").append(skipped).append(" 条无效或重复数据。");
         if (counts.containsKey("sleep")) s.append("\n睡眠按起床日归属，保留跨夜时段。");
-        if (total > 0) s.append("\n按记录标识去重，实际新增数可能更少。请保持小米运动健康在前台。");
         return s.toString();
     }
 

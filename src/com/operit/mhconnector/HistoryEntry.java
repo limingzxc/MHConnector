@@ -25,6 +25,10 @@ final class HistoryEntry {
     }
 
     static void install(String launcher) {
+        install(launcher, EXTRA_SHOW, true);
+    }
+
+    static void install(String launcher, String extra, boolean bindShortcut) {
         if (Build.VERSION.SDK_INT < 34) return;
         try {
             XC_MethodHook request = new XC_MethodHook() {
@@ -34,11 +38,11 @@ final class HistoryEntry {
                     if (!SPLASH.equals(name) && !MAIN.equals(name)) return;
                     boolean reused = param.args[1] instanceof Intent;
                     Intent intent = reused ? (Intent) param.args[1] : activity.getIntent();
-                    if (intent == null || !intent.getBooleanExtra(EXTRA_SHOW, false)) return;
+                    if (intent == null || !intent.getBooleanExtra(extra, false)) return;
                     // 新建 Activity 时由模块通过 ActivityOptions 共享启动方身份。
                     // 复用时 getLaunchedFromPackage 仍指向首次创建者，不能用它识别新请求。
                     if (!reused && !launcher.equals(activity.getLaunchedFromPackage())) return;
-                    intent.removeExtra(EXTRA_SHOW);
+                    intent.removeExtra(extra);
                     showUntil = SystemClock.elapsedRealtime() + 20000;
                 }
             };
@@ -48,7 +52,7 @@ final class HistoryEntry {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     Activity activity = (Activity) param.args[0];
                     String name = activity.getClass().getName();
-                    if (AUTH.equals(name)) {
+                    if (bindShortcut && AUTH.equals(name)) {
                         activity.getWindow().getDecorView().post(() -> bindTitle(activity,
                                 activity.findViewById(android.R.id.content)));
                     }

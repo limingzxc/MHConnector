@@ -209,6 +209,7 @@ public final class HistoryTest {
         f.increment = 0;
         result = task.preview(DAY, END, Collections.singletonList("hr"), QUIET);
         check(result.contains("1 条（1 个采样点）") && result.contains("跳过 2 条"), "same-second duplicates");
+        check(result.contains("同秒重复 2 条") && result.contains("其他无效明细 0 条"), "heart skip reason");
         check(f.sizes.isEmpty() && f.task().pending() == null, "repeated previews leave no writes or checkpoints");
     }
 

@@ -176,7 +176,7 @@ final class HistoryDialog implements Application.ActivityLifecycleCallbacks {
         try {
             job = new HistoryJob(activity.getApplicationContext());
         } catch (RuntimeException | LinkageError e) {
-            finish("暂时无法初始化补录，请确认小米运动健康版本及授权。", Phase.LOAD, true);
+            finish("暂时无法初始化补录，请检查小米运动健康版本和登录状态。", Phase.LOAD, true);
             return;
         }
         HistoryJob current = job;
@@ -229,6 +229,7 @@ final class HistoryDialog implements Application.ActivityLifecycleCallbacks {
         page(resume ? "继续上次补录" : "补录预览", "返回", this::form, resume ? "继续写入" : "确认写入",
                 () -> start(Phase.WRITE, resume ? current::resume : current::run));
         note((resume ? "" : selection + "\n\n") + summary);
+        note("\nHealth Connect 会按记录标识去重，实际新增数可能更少。写入时请保持小米运动健康在前台。");
         if (!resume && pending != null) note("\n开始新任务后将替换上次断点，已写入的记录会保留。");
         CheckBox consent = new CheckBox(theme);
         consent.setText("我已核对范围，同意写入 Health Connect");
@@ -286,7 +287,8 @@ final class HistoryDialog implements Application.ActivityLifecycleCallbacks {
             } catch (Exception | LinkageError e) {
                 failed = true;
                 result = e instanceof History.Failure && e.getMessage() != null ? e.getMessage()
-                        : "无法完成任务，请检查小米运动健康版本及 Health Connect 授权后重试。";
+                        : phase == Phase.WRITE ? "未能完成补录，请检查 Health Connect 写入权限和剩余空间。"
+                        : "无法读取本地明细，请检查小米运动健康版本和登录状态。";
             }
             final String summary = result;
             final boolean error = failed;

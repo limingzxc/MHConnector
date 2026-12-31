@@ -173,10 +173,15 @@ final class HistorySource implements History.Source {
                 } else {
                     long time = model.time == null ? rowTime : (long) model.time.invoke(item);
                     double value = ((Number) model.value.invoke(item)).doubleValue();
+                    if ("hr".equals(type) && (time < from || time >= until || time <= 0
+                            || time / History.WINDOW != rowTime / History.WINDOW)) {
+                        if (sink != null) sink.skipHeartTime();
+                        continue;
+                    }
                     if (time < from || time >= until || time <= 0 || !Double.isFinite(value)
                             || value <= 0 || offset < -64800 || offset > 64800
                             || (model.time == null && (sid == null || sid.isEmpty()))
-                            || ("hr".equals(type) && (value > 300 || time / History.WINDOW != rowTime / History.WINDOW))
+                            || ("hr".equals(type) && value > 300)
                             || ("spo2".equals(type) && value > 100)
                             || ("step".equals(type) && value > 1000000)
                             || ("calorie".equals(type) && value > 100000)) {

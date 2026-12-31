@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.operit.mhconnector.backfill" android:versionCode="1" android:versionName="1.0-beta1">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+    <queries><package android:name="com.mi.health" /></queries>
+    <application android:allowBackup="false" android:icon="@mipmap/ic_launcher"
+        android:label="MH 历史补录" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="预览并手动确认补录小米运动健康历史数据到 Health Connect，无自动同步" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposedscope" android:value="com.mi.health" />
+        <activity android:name="com.operit.mhconnector.BackfillActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
