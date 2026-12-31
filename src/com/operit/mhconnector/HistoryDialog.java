@@ -309,7 +309,7 @@ final class HistoryDialog implements Application.ActivityLifecycleCallbacks {
         } else {
             String title = failed ? "任务未完成" : phase == Phase.PREVIEW ? "预览结果" : "补录结果";
             page(title, "关闭", dialog::dismiss, phase == Phase.LOAD ? "重试" : "返回设置", this::load);
-            note(summary);
+            note(phase == Phase.PREVIEW && !failed ? selection + "\n\n" + summary : summary);
         }
     }
 

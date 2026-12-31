@@ -198,11 +198,26 @@ public final class HistoryTest {
         check(dense.sizes.equals(Arrays.asList(5, 5)), "bound high-frequency payloads");
     }
 
+    private static void heartPreview() throws Exception {
+        Fixture f = new Fixture();
+        f.rows = 288;
+        f.increment = 300;
+        HistoryTransfer task = f.task();
+        String result = task.preview(DAY, END, Collections.singletonList("hr"), QUIET);
+        check(result.contains("48 条（288 个采样点）"), "heart preview counts windows and samples separately");
+        f.rows = 3;
+        f.increment = 0;
+        result = task.preview(DAY, END, Collections.singletonList("hr"), QUIET);
+        check(result.contains("1 条（1 个采样点）") && result.contains("跳过 2 条"), "same-second duplicates");
+        check(f.sizes.isEmpty() && f.task().pending() == null, "repeated previews leave no writes or checkpoints");
+    }
+
     public static void main(String[] args) throws Exception {
         aggregation();
         pauseAndRetry();
         guards();
         ranges();
+        heartPreview();
         System.out.println("History tests passed: " + checks + " checks");
     }
 }

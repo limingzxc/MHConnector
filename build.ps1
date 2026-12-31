@@ -1,6 +1,7 @@
 #Requires -Version 7.4
 # JDK 17 + Android SDK 34+。默认使用项目本地调试签名，发布时请显式传入签名参数。
 param(
+    [switch]$PreviewOnly,
     [string]$Sdk = ($env:ANDROID_HOME ?? $env:ANDROID_SDK_ROOT ?? "$env:LOCALAPPDATA/Android/Sdk"),
     [string]$Platform,
     [string]$BuildTools,
@@ -30,13 +31,18 @@ try {
     }
     $work = 'build/pack-' + [guid]::NewGuid().ToString('N')
     New-Item -ItemType Directory -Force -Path "$work/gen","$work/classes","$work/dex",'out' | Out-Null
-    $version = ([xml](Get-Content AndroidManifest.xml -Raw -Encoding utf8)).manifest.versionName
-    $apk = "out/MHConnector-$version.apk"
+    $root = if ($PreviewOnly) { 'preview' } else { '.' }
+    $version = ([xml](Get-Content "$root/AndroidManifest.xml" -Raw -Encoding utf8)).manifest.versionName
+    $apk = if ($PreviewOnly) { "out/MHHistory-$version.apk" } else { "out/MHConnector-$version.apk" }
     Write-Host "Building $apk ($Platform, Build Tools $BuildTools)"
 
     & "$bt/aapt2.exe" compile --dir res -o "$work/res.zip"
-    & "$bt/aapt2.exe" link -o "$work/unsigned.apk" -I $android --manifest AndroidManifest.xml --java "$work/gen" -R "$work/res.zip" -A assets --auto-add-overlay
-    $sources = (Get-ChildItem src,"$work/gen" -Recurse -Filter '*.java' -File).FullName
+    & "$bt/aapt2.exe" link -o "$work/unsigned.apk" -I $android --manifest "$root/AndroidManifest.xml" --java "$work/gen" -R "$work/res.zip" -A "$root/assets" --auto-add-overlay
+    $sources = (Get-ChildItem "$root/src","$work/gen" -Recurse -Filter '*.java' -File).FullName
+    if ($PreviewOnly) {
+        $sources += Get-Content -LiteralPath 'preview/shared-sources.txt' -Encoding utf8 |
+            ForEach-Object { "src/com/operit/mhconnector/$_.java" }
+    }
     javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$android;$bt/core-lambda-stubs.jar" -classpath libs/api-82.jar -d "$work/classes" @sources
     jar --create --file "$work/classes.jar" --no-manifest -C "$work/classes" .
     java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 21 --release --lib $android --classpath libs/api-82.jar --output "$work/dex" "$work/classes.jar"

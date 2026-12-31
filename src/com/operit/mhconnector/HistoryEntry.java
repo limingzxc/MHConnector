@@ -21,6 +21,10 @@ final class HistoryEntry {
     private static long showUntil;
 
     static void install() {
+        install(Prefs.MODULE_PKG);
+    }
+
+    static void install(String launcher) {
         if (Build.VERSION.SDK_INT < 34) return;
         try {
             XC_MethodHook request = new XC_MethodHook() {
@@ -33,7 +37,7 @@ final class HistoryEntry {
                     if (intent == null || !intent.getBooleanExtra(EXTRA_SHOW, false)) return;
                     // 新建 Activity 时由模块通过 ActivityOptions 共享启动方身份。
                     // 复用时 getLaunchedFromPackage 仍指向首次创建者，不能用它识别新请求。
-                    if (!reused && !Prefs.MODULE_PKG.equals(activity.getLaunchedFromPackage())) return;
+                    if (!reused && !launcher.equals(activity.getLaunchedFromPackage())) return;
                     intent.removeExtra(EXTRA_SHOW);
                     showUntil = SystemClock.elapsedRealtime() + 20000;
                 }

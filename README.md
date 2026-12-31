@@ -10,7 +10,19 @@
 
 ## 手动补录历史数据（1.4.0-beta1）
 
-本分支基于 [xinger12/MHConnector](https://github.com/xinger12/MHConnector) 1.3.7。历史补录面向 **Android 14 及以上**，按小米运动健康 **3.62.0** 的本地数据结构适配。当前验证覆盖模拟数据、入口和 APK 构建，真机历史写入仍待验证。
+本分支基于 [xinger12/MHConnector](https://github.com/xinger12/MHConnector) 1.3.7。历史补录面向 **Android 14 及以上**，按小米运动健康 **3.62.0** 的本地数据结构适配。已在 Android 16 和 NPatch 动态模块模式下验证独立预览版的启动与单日心率读取。分批写入与断点恢复已用模拟数据测试，向 Health Connect 写入历史数据仍待真机验证。
+
+### 只查看本机历史明细
+
+「MH 历史预览」使用独立包名 `com.operit.mhconnector.history`，可与 1.3.7 共存。它只统计本地明细，不包含 Health Connect 写入器、自动同步定时器或配置服务，也不读取已有补录断点。原模块的日常同步仍按原设置运行。
+
+1. 安装独立预览 APK。若小米运动健康已用 NPatch 动态管理，进入 NPatch 的「管理」→「应用」→「小米运动健康」→「模块作用域」。保留原模块，勾选「MH 历史预览」并点右下角的对勾保存。
+2. 强行停止小米运动健康，再从桌面打开「MH 历史预览」。选好日期和类型后点「只读预览」。无需为预览修改健康权限。
+3. 心率按半小时分组，每组最多生成一条记录。要核对心率明细数量，请看括号内的采样点数。同秒重复采样、无效值、采样时间与存储时间分属不同时段的明细会被跳过。预览不会查询 Health Connect 已有数据。
+
+独立预览版没有写入按钮。若切换到下面的 1.4 完整版，请先在作用域中取消勾选预览模块，避免两个入口同时响应。
+
+### 用完整版补录
 
 1. 先在小米运动健康中同步手环，确认历史日期下能看到明细，并在 Health Connect 中为小米运动健康授予对应的写入权限。
 2. 打开模块首页的「历史数据补录」→「打开小米运动健康补录」。若系统只切换到原有页面，可在小米运动健康「我的」→「三方数据管理」中长按页面标题。备用入口需要页面使用可识别且未占用长按的标题。
@@ -247,18 +259,24 @@ MHConnector autoSync triggered: types=[step, hr, spo2, calorie, sleep] report=tr
 ```bash
 # Linux / Bash，提前设置 ANDROID_HOME
 ./build.sh
+# 只构建独立预览版
+./build.sh --preview-only
 ```
 
 ```powershell
 # Windows PowerShell 7.4+
 ./build.ps1
+# 只构建独立预览版
+./build.ps1 -PreviewOnly
 ```
 
-输出文件为 `out/MHConnector-1.4.0-beta1.apk`。可在项目根目录独立运行以下 JVM 测试（无需手机）。
+完整版输出为 `out/MHConnector-1.4.0-beta1.apk`，独立预览版输出为 `out/MHHistory-1.0-preview.apk`。可在项目根目录独立运行以下 JVM 测试（无需手机）。
 
 ```sh
 javac --release 8 -encoding UTF-8 -d build/pure src/com/operit/mhconnector/History.java src/com/operit/mhconnector/HistoryPlan.java src/com/operit/mhconnector/HistoryTransfer.java tests/HistoryTest.java
 java -cp build/pure com.operit.mhconnector.HistoryTest
+# 构建独立预览版后，检查入口类及写入、定时同步相关依赖是否被排除
+java tests/PreviewApkTest.java out/MHHistory-1.0-preview.apk
 ```
 
 构建流程：
@@ -286,6 +304,7 @@ mhconnector/
 ├── AndroidManifest.xml
 ├── build.sh / build.ps1              # 无 Gradle 构建脚本
 ├── tests/HistoryTest.java            # 历史补录 JVM 测试
+├── preview/                          # 独立只读模块的入口、清单和共享源码列表
 ├── assets/
 │   └── xposed_init                   # Xposed 入口声明
 ├── res/
