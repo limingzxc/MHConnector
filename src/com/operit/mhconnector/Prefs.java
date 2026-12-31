@@ -3,10 +3,8 @@ package com.operit.mhconnector;
 /**
  * 模块配置常量 + 跨进程共享定义。
  *
- * 注意：UI 运行在 com.operit.mhconnector 进程，而 hook 运行在 com.mi.health:device 进程，
- * 两者 uid 不同。这里通过 XSharedPreferences（MODE_WORLD_READABLE）传递配置：
- *   - UI 端写：getSharedPreferences(PREF_NAME, MODE_WORLD_READABLE)
- *   - hook 端读：new XSharedPreferences(MODULE_PKG, PREF_NAME)
+ * 日常同步配置通过 ConfigProvider 从模块进程提供给 com.mi.health:device。
+ * 历史补录在小米运动健康主进程内完成，不通过该接口传递健康记录或断点。
  */
 public final class Prefs {
 
@@ -60,7 +58,7 @@ public final class Prefs {
     public static final String DEV_HOME = "www.xincloud.top";
 
     /** 当前模块版本，用于更新比较 */
-    public static final String VERSION = "1.3.7";
+    public static final String VERSION = "1.4.0-beta1";
 
     private Prefs() {
     }

@@ -1,70 +1,53 @@
-#!/bin/bash
-# MHConnector LSPosed 模块构建脚本（无 Gradle）
-set -u
-BASE=/root/mhconnector
-SDK=/usr/lib/android-sdk
-BT=$SDK/build-tools/29.0.3
-ANDROID_JAR=$SDK/platforms/android-23/android.jar
-API_JAR=$BASE/libs/api-82.jar
-BUILD=$BASE/build
-OUT=$BASE/out
-rm -rf "$BUILD" "$OUT"
-mkdir -p "$BUILD/compiled" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT" "$BUILD/apk"
-
-echo "=== [1/6] aapt2 compile ==="
-"$BT/aapt2" compile --dir "$BASE/res" -o "$BUILD/compiled/res.zip" || exit 1
-
-echo "=== [2/6] aapt2 link ==="
-"$BT/aapt2" link \
-  -o "$BUILD/apk/base.apk" \
-  -I "$ANDROID_JAR" \
-  --manifest "$BASE/AndroidManifest.xml" \
-  --java "$BUILD/gen" \
-  -R "$BUILD/compiled/res.zip" \
-  --min-sdk-version 21 \
-  --target-sdk-version 26 \
-  --version-code 1 \
-  --version-name 1.0.0 \
-  --auto-add-overlay || exit 1
-
-echo "=== [3/6] javac ==="
-find "$BASE/src" "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
-javac -source 8 -target 8 -nowarn -encoding UTF-8 \
-  -bootclasspath "$ANDROID_JAR" \
-  -classpath "$API_JAR" \
-  -d "$BUILD/classes" \
-  @"$BUILD/sources.txt" 2>&1 | grep -v 'bootstrap class path' || true
-test -f "$BUILD/classes/com/operit/mhconnector/MainHook.class" || { echo "javac 失败，无 MainHook.class"; exit 1; }
-
-echo "=== [4/6] d8 ==="
-java -cp "$BASE/libs/r8.jar" com.android.tools.r8.D8 \
-  --min-api 21 --release \
-  --lib "$ANDROID_JAR" \
-  --output "$BUILD/dex" \
-  $(find "$BUILD/classes" -name '*.class') || exit 1
-
-echo "=== [5/6] 打包并插入 assets ==="
-cp "$BUILD/apk/base.apk" "$BUILD/apk/unsigned.apk"
-(cd "$BUILD/dex" && zip -q -X -u "$BUILD/apk/unsigned.apk" classes.dex)
-(cd "$BASE" && zip -q -X -u "$BUILD/apk/unsigned.apk" assets/xposed_init)
-"$BT/zipalign" -f -p 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk" || exit 1
-
-echo "=== [6/6] 签名 ==="
-if [ ! -f "$BASE/debug.keystore" ]; then
-  keytool -genkeypair -v -keystore "$BASE/debug.keystore" \
-    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass android -keypass android \
-    -dname "CN=Android Debug,O=Android,C=US" || exit 1
+#!/usr/bin/env bash
+# JDK 17 + Android SDK 34+。可通过 ANDROID_HOME、PLATFORM、BUILD_TOOLS 指定工具链。
+set -euo pipefail
+cd "$(dirname "$0")"
+SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}
+PLATFORM=${PLATFORM:-$(ls -1 "$SDK/platforms" | grep -E '^android-[0-9]+(\.[0-9]+)?$' | sort -V | tail -1)}
+BUILD_TOOLS=${BUILD_TOOLS:-$(ls -1 "$SDK/build-tools" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)}
+BT="$SDK/build-tools/$BUILD_TOOLS"
+ANDROID_JAR="$SDK/platforms/$PLATFORM/android.jar"
+if [[ ! -f "$ANDROID_JAR" || ! "$PLATFORM" =~ ^android-([0-9]+) ]] || (( BASH_REMATCH[1] < 34 )); then
+    echo '请安装 Android SDK 34 或更高版本，并通过 ANDROID_HOME 和 PLATFORM 指定路径与平台。' >&2
+    exit 1
 fi
-"$BT/apksigner" sign \
-  --ks "$BASE/debug.keystore" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  --min-sdk-version 21 \
-  --out "$OUT/MHConnector-1.3.7.apk" \
-  "$BUILD/apk/aligned.apk" || exit 1
+mkdir -p build out
+WORK=$(mktemp -d build/pack-XXXXXXXX)
+mkdir -p "$WORK/gen" "$WORK/classes" "$WORK/dex"
+VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+APK="out/MHConnector-$VERSION.apk"
+echo "Building $APK ($PLATFORM, Build Tools $BUILD_TOOLS)"
 
-"$BT/apksigner" verify --print-certs "$OUT/MHConnector-1.3.7.apk" | head -3
-echo "=== OK -> $OUT/MHConnector-1.3.7.apk ==="
-ls -la "$OUT/"
+"$BT/aapt2" compile --dir res -o "$WORK/res.zip"
+"$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
+    --java "$WORK/gen" -R "$WORK/res.zip" -A assets --auto-add-overlay
+find src "$WORK/gen" -name '*.java' -print > "$WORK/sources.txt"
+javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$ANDROID_JAR:$BT/core-lambda-stubs.jar" \
+    -classpath libs/api-82.jar -d "$WORK/classes" "@$WORK/sources.txt"
+jar --create --file "$WORK/classes.jar" --no-manifest -C "$WORK/classes" .
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --min-api 21 --release --lib "$ANDROID_JAR" \
+    --classpath libs/api-82.jar --output "$WORK/dex" "$WORK/classes.jar"
+jar --update --file "$WORK/unsigned.apk" -C "$WORK/dex" .
+"$BT/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+
+KEY_ALIAS=${KEY_ALIAS:-androiddebugkey}
+if [[ -z ${KEYSTORE:-} && -z ${PASS_FILE:-} ]]; then
+    KEYSTORE=build/local-debug.jks
+    PASS_FILE=build/local-debug.password
+    if [[ ! -e "$KEYSTORE" && ! -e "$PASS_FILE" ]]; then
+        (umask 077
+            head -c 24 /dev/urandom | base64 > "$PASS_FILE"
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass:file "$PASS_FILE" -keypass:file "$PASS_FILE" \
+                -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=MHConnector Local Debug,O=Android,C=US'
+        )
+    fi
+fi
+if [[ ! -f ${KEYSTORE:-} || ! -f ${PASS_FILE:-} ]]; then
+    echo '请同时提供已有的 KEYSTORE 和 PASS_FILE。' >&2
+    exit 1
+fi
+java -jar "$BT/lib/apksigner.jar" sign --ks "$KEYSTORE" --ks-pass "file:$PASS_FILE" --ks-key-alias "$KEY_ALIAS" \
+    --min-sdk-version 21 --v4-signing-enabled false --out "$APK" "$WORK/aligned.apk"
+java -jar "$BT/lib/apksigner.jar" verify --verbose "$APK"
+"$BT/zipalign" -c -p 4 "$APK"
+echo "OK  $APK"

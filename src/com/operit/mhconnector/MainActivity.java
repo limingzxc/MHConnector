@@ -1,6 +1,7 @@
 package com.operit.mhconnector;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -111,6 +112,11 @@ public class MainActivity extends Activity {
 
         root.addView(buildStatusCard());
         root.addView(space(14));
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            root.addView(buildHistoryCard());
+            root.addView(space(14));
+        }
 
         root.addView(buildSyncCard());
         root.addView(space(14));
@@ -235,6 +241,38 @@ private View buildStatusCard() {
         card.addView(btnRestart, brLp);
 
         return card;
+    }
+
+    private View buildHistoryCard() {
+        LinearLayout card = card();
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.addView(sectionTitle("历史数据补录"));
+        TextView hint = new TextView(this);
+        hint.setText("可预览昨天及更早的记录，确认后写入 Health Connect。若未弹出补录窗口，请在小米运动健康「我的」中打开「三方数据管理」，长按页面标题。");
+        hint.setTextSize(13);
+        hint.setTextColor(C_TEXT);
+        card.addView(hint);
+        card.addView(space(12));
+        TextView open = makeButton("打开小米运动健康补录", C_PRIMARY_DEEP, Color.WHITE);
+        open.setOnClickListener(v -> openHistory());
+        card.addView(open);
+        return card;
+    }
+
+    private void openHistory() {
+        try {
+            Intent intent = getPackageManager().getLaunchIntentForPackage("com.mi.health");
+            if (intent == null || intent.getComponent() == null) {
+                toast("找不到小米运动健康");
+                return;
+            }
+            // 避免 NEW_TASK 仅将旧任务带到前台，导致启动页接收不到请求。
+            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            intent.putExtra(HistoryEntry.EXTRA_SHOW, true);
+            startActivity(intent, ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        } catch (RuntimeException e) {
+            toast("无法打开小米运动健康，请在三方数据管理页面长按标题");
+        }
     }
 
     /** 同步设置卡片 */
@@ -379,7 +417,8 @@ private View buildStatusCard() {
 
         String[][] rows = {
                 {"模块版本", Prefs.VERSION},
-                {"支持版本", "小米运动健康 3.59.2"},
+                {"日常同步", "小米运动健康 3.59.2 / 3.62.0"},
+                {"历史补录", "3.62.0 适配版 · Android 14+"},
                 {"工作方式", "Xposed Hook · 国区放行 HC 同步"},
         };
         for (int i = 0; i < rows.length; i++) {

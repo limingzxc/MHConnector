@@ -1,12 +1,31 @@
 # MH HealthConnect
 
-> 为**小米运动健康（中国区）**补回 **Health Connect** 数据同步能力，并支持自动周期同步。
+> 为**小米运动健康（中国区）**补回 **Health Connect** 数据同步能力，支持自动周期同步和手动补录历史明细。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-LSPosed%20%7C%20Xposed-blue)](https://github.com/LSPosed/LSPosed)
 [![Android](https://img.shields.io/badge/Android-5.0%2B-green)](https://developer.android.com)
 
 ---
+
+## 手动补录历史数据（1.4.0-beta1）
+
+本分支基于 [xinger12/MHConnector](https://github.com/xinger12/MHConnector) 1.3.7。历史补录面向 **Android 14 及以上**，按小米运动健康 **3.62.0** 的本地数据结构适配。当前验证覆盖模拟数据、入口和 APK 构建，真机历史写入仍待验证。
+
+1. 先在小米运动健康中同步手环，确认历史日期下能看到明细，并在 Health Connect 中为小米运动健康授予对应的写入权限。
+2. 打开模块首页的「历史数据补录」→「打开小米运动健康补录」。若系统只切换到原有页面，可在小米运动健康「我的」→「三方数据管理」中长按页面标题。备用入口需要页面使用可识别且未占用长按的标题。
+3. 建议先保留默认的「昨天」和「心率」，点击「只读预览」。也可以选最近 7、30、90 天、全部本地历史或自定义起止日期，均不含今天。类型包括步数、心率、血氧、活动热量和睡眠。
+4. 核对预览，勾选同意并点击「确认写入」。保持小米运动健康在前台。完成后在 Health Connect 选择对应日期，检查数据来源和采样时间，再决定是否扩大范围。
+
+### 处理规则与恢复
+
+- 补录只读取当前账号和地区在本机保留的明细。云端汇总、已删除记录、仅手环保存的数据和运动报告不在范围内。睡眠按起床日归属，可跨午夜，筛选已完成、有设备版本且未标为手机自算的记录。
+- 步数和活动热量按 UTC 半小时划分，先按设备分别求和，再取最大值。心率按同样的窗口汇集多个采样点。只覆盖半个窗口的日期边界会跳过该窗口，避免覆盖整段的记录标识。血氧逐条处理。
+- 写入使用小米日常同步的客户端标识格式和最低版本号。重试复用原标识。预览不查询 Health Connect 已有数据，处理数包含系统已去重的记录，不能当作新增数。来自其他应用或不同标识的记录可能仍然重叠。
+- 点击「暂停」可在当前批次结束后停止。再次打开时选择「查看并继续上次补录」，核对后继续。回执不完整或超时会保留断点。切换账号、地区、时区或待写入的明细发生变化时，须重新核对。确认新任务会替换同一账号和地区的旧断点，已写入的数据会保留。
+- 补录在小米运动健康主进程中执行，独立于自动同步开关。只在宿主私有、免备份目录保存进度、范围、计数及校验摘要，完成后清除。明细不会经过配置 Provider，也不会写回小米的数据库或同步队列。
+
+**安装提醒**　自行构建的 APK 使用本地调试签名。与已安装模块签名不一致时无法直接覆盖。使用 NPatch 内嵌模块的安装方式还需要更新内嵌模块。请保留原应用和数据，避免为尝试测试版而卸载小米运动健康或清空数据。
 
 ## 📖 项目简介
 
@@ -105,7 +124,7 @@ HealthConnectSyncUtils.INSTANCE.syncReport();
 
 这些方法内部自己切 `Dispatchers.IO` 起协程，不阻塞我们自己的线程。
 
-`BaseSyncBiz` 的查询时间窗口是 **7 天**（`0x93a80` 秒），所以每轮轮询都会把最近 7 天内所有未同步记录补齐，偶发漏一次也能自动补上。
+`BaseSyncBiz` 每轮查询最近 **7 天**（`0x93a80` 秒）已进入同步队列的待处理记录。未进入队列的旧明细需要单独补录。
 
 ### 3. 触发器的时间阈值
 
@@ -123,7 +142,7 @@ END
 
 这是 App 自己的设计——避免首次启用时一次性灌入几万条历史数据。
 
-**结果是：历史数据不会自动回填，但从触发器安装之后的新数据都会被捕获。** 你戴着手环产生的新步数、心率、血氧、睡眠会正常同步。
+自动同步从触发器启用后捕获符合时间条件的新记录。启用前的历史明细可从模块首页手动预览和补录。
 
 ---
 
@@ -223,13 +242,23 @@ MHConnector autoSync triggered: types=[step, hr, spo2, calorie, sleep] report=tr
 
 ## 🏗️ 从源码构建
 
-本项目**不使用 Gradle**，用一套极简的 `build.sh` 直接调用 Android SDK 工具链，方便在手机端 proot 环境构建。
+使用 JDK 17、Android SDK Platform 34 及以上和包含 `core-lambda-stubs.jar`、D8、apksigner 的 Build Tools。脚本自动选择已安装的工具版本，默认在 `build/` 生成本地调试密钥。请妥善保留密钥和密码文件，以后使用同一签名更新。
 
 ```bash
-# 依赖：aapt2 / javac / d8 / zipalign / apksigner
-# 以及 android.jar（修改 build.sh 里的 SDK 路径）
+# Linux / Bash，提前设置 ANDROID_HOME
 ./build.sh
-# 输出：out/MHConnector-x.x.x.apk
+```
+
+```powershell
+# Windows PowerShell 7.4+
+./build.ps1
+```
+
+输出文件为 `out/MHConnector-1.4.0-beta1.apk`。可在项目根目录独立运行以下 JVM 测试（无需手机）。
+
+```sh
+javac --release 8 -encoding UTF-8 -d build/pure src/com/operit/mhconnector/History.java src/com/operit/mhconnector/HistoryPlan.java src/com/operit/mhconnector/HistoryTransfer.java tests/HistoryTest.java
+java -cp build/pure com.operit.mhconnector.HistoryTest
 ```
 
 构建流程：
@@ -243,8 +272,8 @@ aapt2 compile → aapt2 link → javac → d8 → 打包 assets/xposed_init → 
 | 文件 | 说明 |
 |------|------|
 | `libs/api-82.jar` | 已随仓库提供，Xposed API |
-| `libs/r8.jar` | **未随仓库提供**（体积约 15MB）。从 [R8 releases](https://r8.googlesource.com/r8) 或 Android SDK 的 `build-tools/*/lib/d8.jar` 获取后放入 `libs/` |
-| `android.jar` | 来自 Android SDK `platforms/android-XX/android.jar`，修改 `build.sh` 顶部的 `ANDROID_JAR` 路径 |
+| `d8.jar` | 直接使用 Android SDK 的 `build-tools/*/lib/d8.jar` |
+| `android.jar` | 使用 Android SDK 的 `platforms/android-XX/android.jar` |
 
 > ⚠️ **注意**：`assets/xposed_init` 必须位于 APK 的 `assets/` 目录下，否则 LSPosed 无法识别模块入口类。如果打包后 LSPosed 列表里看不到模块，优先检查这一点。
 
@@ -255,18 +284,19 @@ aapt2 compile → aapt2 link → javac → d8 → 打包 assets/xposed_init → 
 ```
 mhconnector/
 ├── AndroidManifest.xml
-├── build.sh                          # 无 Gradle 构建脚本
+├── build.sh / build.ps1              # 无 Gradle 构建脚本
+├── tests/HistoryTest.java            # 历史补录 JVM 测试
 ├── assets/
 │   └── xposed_init                   # Xposed 入口声明
 ├── res/
 │   ├── values/strings.xml
 │   └── mipmap-hdpi/ic_launcher.png
 ├── libs/
-│   ├── api-82.jar                    # Xposed API
-│   └── r8.jar                        # d8
+│   └── api-82.jar                    # Xposed API
 └── src/com/operit/mhconnector/
     ├── MainHook.java                 # 核心 Hook 逻辑
     ├── MainActivity.java             # 主界面
+    ├── History*.java                 # 补录界面、数据读取、转换、断点和写入
     ├── DeveloperActivity.java        # 开发者页面
     ├── ConfigProvider.java           # 跨进程配置 Provider
     ├── UpdateChecker.java            # GitHub 更新检查
@@ -279,9 +309,9 @@ mhconnector/
 
 | 限制 | 说明 |
 |------|------|
-| **历史数据不回填** | 触发器带时间阈值，只有安装后的新数据会同步 |
+| **历史数据需要手动补录** | 补录范围取决于本机仍保留的明细及对应写入权限 |
 | **进程死亡时停止** | `:device` 进程被杀后定时器停止；手环蓝牙服务通常会重新拉起进程并自动恢复 |
-| **仅测试 3.59.2** | 其他版本的类名/方法名可能不同，需自行适配 |
+| **版本兼容性** | 原项目测试版本为 3.59.2，补录按 3.62.0 适配，其他版本的内部接口可能有变化 |
 | **不是官方功能** | 通过 Hook 实现，App 更新后可能失效 |
 
 ---

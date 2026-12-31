@@ -39,10 +39,10 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * LocalBroadcastManager（Ljzf），进程内广播，所以必须前台打开 App 才行。
  * 方案：在 :device 进程起独立 HandlerThread 定时器，直接调
  *      HealthConnectSyncUtils.syncDailyRecords(list) + syncReport()。
- *      BaseSyncBiz 时间窗口 7 天（0x93a80），每轮自动补齐近期未同步记录。
+ *      BaseSyncBiz 只处理 7 天内已进入同步队列的记录。历史补录在主进程单独发起。
  *
  * ============ 配置（由模块 UI 写入）============
- * UI 与 hook 不同进程不同 uid，通过 XSharedPreferences 跨进程读取：
+ * UI 与 hook 不同进程不同 uid，通过 ConfigProvider 跨进程读取：
  *   开关 / 间隔 / 数据类型 / 运动记录，改动后无需重启，下一轮自动生效。
  */
 public class MainHook implements IXposedHookLoadPackage {
@@ -88,6 +88,9 @@ public class MainHook implements IXposedHookLoadPackage {
         SleepStageFixer.install(lpparam, true);
         // 心率区间修复：endTime > startTime 时 HC 会拒绝，拉平成瞬间采样点
         HrFixer.install(lpparam, true);
+        if (TARGET_PKG.equals(lpparam.processName)) {
+            HistoryEntry.install();
+        }
     }
 
     // ==================== 功能一：补 HC 入口 ====================
