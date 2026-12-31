@@ -1,5 +1,6 @@
 package com.operit.mhconnector;
 
+import android.app.AndroidAppHelper;
 import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
@@ -190,35 +191,35 @@ public class MainHook implements IXposedHookLoadPackage {
 
     // ==================== 功能三：自动周期同步 ====================
     private void hookAutoSync(final XC_LoadPackage.LoadPackageParam lpparam) {
-        if (lpparam.processName == null || !lpparam.processName.contains(DEVICE_PROC)) {
+        if (!(TARGET_PKG + DEVICE_PROC).equals(lpparam.processName)) {
             return;
         }
         try {
-
             XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class,
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
-                            final Context appCtx = (Context) param.args[0];
-                            if (sTimerStarted) {
-                                return;
-                            }
-                            synchronized (MainHook.class) {
-                                if (sTimerStarted) {
-                                    return;
-                                }
-                                sTimerStarted = true;
-                            }
-                            // 首次读取配置
-                            refreshConfig(appCtx);
-                            XposedBridge.log(TAG + " autoSync: app attached, starting timer");
-                            startSyncTimer(appCtx, lpparam.classLoader);
+                            startTimerOnce((Context) param.args[0], lpparam.classLoader);
                         }
                     });
             XposedBridge.log(TAG + " autoSync hook installed in " + lpparam.processName);
+            // 部分加载器在 Application.attach 后才加载模块，补查一次已初始化的宿主。
+            Application existing = AndroidAppHelper.currentApplication();
+            if (existing != null) startTimerOnce(existing.getBaseContext(), lpparam.classLoader);
         } catch (Throwable t) {
             XposedBridge.log(TAG + " autoSync hook failed: " + Log.getStackTraceString(t));
         }
+    }
+
+    private static void startTimerOnce(Context ctx, ClassLoader loader) {
+        if (ctx == null || !TARGET_PKG.equals(ctx.getPackageName())) return;
+        synchronized (MainHook.class) {
+            if (sTimerStarted) return;
+            sTimerStarted = true;
+        }
+        refreshConfig(ctx);
+        XposedBridge.log(TAG + " autoSync: app attached, starting timer");
+        startSyncTimer(ctx, loader);
     }
 
     /** 缓存的配置快照，每轮同步前刷新一次 */
